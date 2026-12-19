@@ -33,7 +33,7 @@ jobs:
       - name: Check if there are any changes
         id: verify_diff
         run: |
-          git diff --quiet . || echo "changed=true" >> $GITHUB_OUTPUT
+          [ -n "$(git status --porcelain)" ] && echo "changed=true" >> $GITHUB_OUTPUT || true
 
       - name: Commit README
         if: steps.verify_diff.outputs.changed == 'true'
