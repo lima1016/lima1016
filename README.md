@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://lima1016.tistory.com">
-  <img src="./terminal.svg" alt="lima@github terminal profile" width="100%"/>
+  <img src="./game.svg" alt="LIMA - Backend Knight RPG profile" width="100%"/>
 </a>
 
 <br/><br/>

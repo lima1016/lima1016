@@ -1,15 +1,17 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import Parser from 'rss-parser';
 
 /* =========================================================
- *  Terminal-style GitHub profile
- *  - 매시간 GitHub Actions 가 실행 → terminal.svg + README.md 재생성
- *  - Uptime 은 CAREER_START 기준으로 자동 계산
- *  - 블로그 글은 tistory RSS 에서 가져옴
+ *  RPG 게임 화면 스타일 GitHub 프로필
+ *  - 매시간 GitHub Actions 가 실행 → game.svg + README.md 재생성
+ *  - 레벨(LV) = 실경력 연차, EXP = 이번 연차에서 지난 개월 수
+ *  - QUEST LOG = tistory RSS 최근 글
+ *  - 애니메이션은 SVG 안의 CSS @keyframes (README <img> 에서도 동작)
+ *  - 폰트는 assets/fonts 의 woff2 를 base64 로 SVG 에 내장
+ *    (<img> 로 넣은 SVG 는 외부 폰트를 불러오지 못하기 때문)
  * ========================================================= */
 
 // 실제 시작은 2020.03 이지만 공백기를 제외한 "실경력" 기준 시작점.
-// (2026.11 기준 5년 11개월) — 이후로는 매달 자동으로 1개월씩 증가
 const CAREER_START = { year: 2020, month: 12 };
 const BLOG_URL = 'https://lima1016.tistory.com';
 const RSS_URL = `${BLOG_URL}/rss`;
@@ -23,6 +25,9 @@ const C = {
   blue: '#58a6ff', purple: '#d2a8ff', cyan: '#56d4dd',
 };
 
+// 이름 위에 3초마다 번갈아 표시되는 칭호
+const TITLES = ['〈이벤트 드리븐 소환사〉', '〈EDR 출신 보안 기사〉', '〈MSA 쪼개기 장인〉'];
+
 const STACK = [
   { key: 'language',  color: C.red,    items: ['Java', 'Python'] },
   { key: 'framework', color: C.green,  items: ['Spring Boot', 'Spring Cloud', 'MyBatis'] },
@@ -32,26 +37,79 @@ const STACK = [
   { key: 'tools',     color: C.orange, items: ['IntelliJ', 'Postman', 'Jira'] },
 ];
 
-const CAREER = [
-  { hash: 'a3f9c21', head: true, role: 'Backend Engineer',  at: 'GIT' },
-  { hash: '7b2e4d0',             role: 'EDR Backend',       at: 'AhnLab' },
-  { hash: '1c8a5f3',             role: 'Backend Developer', at: 'Gaeasoft' },
+// 위가 최신. current: true 는 "진행 중", 나머지는 CLEAR
+const STAGES = [
+  { at: 'GIT',      role: 'Backend Engineer',  current: true },
+  { at: 'AhnLab',   role: 'EDR Backend' },
+  { at: 'Gaeasoft', role: 'Backend Developer' },
 ];
 
-const PROJECTS = [
+const QUESTS = [
   { name: 'cosmos',      status: 'Up',       desc: 'NASA data platform · MSA' },
   { name: 'bull-talk',   status: 'Up',       desc: 'Real-time stock chat' },
-  { name: 'eat-burn',    status: 'Up',       desc: 'Food vision + LLM nutrition' },
+  { name: 'eat-burn',    status: 'Up',       desc: 'Food vision + LLM' },
   { name: 'study_alone', status: 'Learning', desc: 'Always studying' },
 ];
 
-const LOGO = [
-  ' _     ___ __  __    _    ',
-  '| |   |_ _|  \\/  |  / \\   ',
-  '| |    | || |\\/| | / _ \\  ',
-  '| |___ | || |  | |/ ___ \\ ',
-  '|_____|___|_|  |_/_/   \\_\\',
+// 하단 전투: 3초마다 한 마리씩, 9초에 세 마리
+const MONSTERS = [
+  { name: 'NPE BUG',    color: C.red,    dark: '#b8453d',
+    msg: [['NPE BUG 등장! LIMA의 ', C.fg], ['Optional', C.yellow], [' 베기! 효과는 굉장했다!', C.fg]] },
+  { name: 'KAFKA LAG',  color: C.orange, dark: '#b5652a',
+    msg: [['KAFKA LAG 등장! ', C.fg], ['컨슈머 스케일 아웃!', C.yellow], [' 랙이 사라졌다!', C.fg]] },
+  { name: 'OOM KILLER', color: C.purple, dark: '#8957e5',
+    msg: [['OOM KILLER 등장! ', C.fg], ['힙 덤프', C.yellow], [' 분석! 레벨이 올랐다!', C.fg]] },
 ];
+
+/* ---------- 픽셀 스프라이트 ---------- */
+
+const HERO = [
+  '....hhhhhh....',
+  '...hhhhhhhh...',
+  '..hhhhhhhhhh..',
+  '..hhssssssh...',
+  '..hseessees...',
+  '..hssssssss...',
+  '...sssrrsss...',
+  '....ssssss....',
+  '...PppppppP...',
+  '..PppwppwppP..',
+  '..sPpppppppPs.',
+  '..s.dddddd..s.',
+  '....bbbbbb....',
+  '....bb..bb....',
+  '....kk..kk....',
+];
+const HERO_PAL = { k: C.bg, h: '#3b2a20', s: '#f2c9a0', e: C.bg, p: C.purple, P: '#9a6fd6', w: C.fg, d: C.border, b: C.blue, r: C.red };
+
+const BUG = [
+  '..m......m..',
+  '...m....m...',
+  '....MMMM....',
+  '...MmmmmM...',
+  '.m.MwkmwkM.m',
+  '..mMmmmmmMm.',
+  '.m.MMmmMMM.m',
+  '..mMmmmmmMm.',
+  '.m.MMMMMMM.m',
+  '....M..M....',
+];
+
+// 같은 색이 가로로 이어지면 rect 하나로 합쳐서 파일 크기를 줄인다.
+function sprite(rows, pal) {
+  const out = [];
+  rows.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const c = row[x];
+      let n = 1;
+      while (row[x + n] === c) n++;
+      if (c !== '.') out.push(`<rect x="${x}" y="${y}" width="${n}" height="1" fill="${pal[c]}"/>`);
+      x += n;
+    }
+  });
+  return out.join('');
+}
 
 /* ---------- helpers ---------- */
 
@@ -59,187 +117,256 @@ const esc = (s) => String(s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
+// RSS 제목에 &amp; 같은 엔티티가 그대로 들어오는 경우가 있어 먼저 풀어 준다.
+const unescapeHtml = (s) => String(s)
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+
 const truncate = (s, n) => ([...s].length > n ? [...s].slice(0, n - 1).join('') + '…' : s);
 
-function uptime(now = new Date()) {
-  const kst = new Date(now.getTime() + 9 * 3600 * 1000);
-  let months = (kst.getUTCFullYear() - CAREER_START.year) * 12 + (kst.getUTCMonth() + 1 - CAREER_START.month);
-  const y = Math.floor(months / 12), m = months % 12;
-  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  return m ? `${plural(y, 'year')}, ${plural(m, 'month')}` : plural(y, 'year');
+const kstNow = (now = new Date()) => new Date(now.getTime() + 9 * 3600 * 1000);
+
+function career(now = new Date()) {
+  const kst = kstNow(now);
+  const months = (kst.getUTCFullYear() - CAREER_START.year) * 12 + (kst.getUTCMonth() + 1 - CAREER_START.month);
+  return { level: Math.floor(months / 12), rest: months % 12 };
 }
 
 function fmtDate(d) {
-  const kst = new Date(new Date(d).getTime() + 9 * 3600 * 1000);
-  const mm = String(kst.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(kst.getUTCDate()).padStart(2, '0');
-  return `${mm}.${dd}`;
+  const kst = kstNow(new Date(d));
+  return `${String(kst.getUTCMonth() + 1).padStart(2, '0')}.${String(kst.getUTCDate()).padStart(2, '0')}`;
+}
+
+/* ---------- 폰트 & 글자 폭 ---------- */
+
+const fontB64 = (f) => readFileSync(new URL(`./assets/fonts/${f}`, import.meta.url)).toString('base64');
+const KR = `'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif`;
+
+// Press Start 2P 는 글자당 1em, VT323 은 0.4em (헤드리스 크롬으로 측정).
+// 한글은 대체 폰트로 그려지므로 1em 으로 넉넉하게 잡는다.
+const isWide = (ch) => /[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch);
+const textW = (s, size, em) => [...s].reduce((w, ch) => w + size * (isWide(ch) ? 1 : em), 0);
+const vtW = (s, size) => textW(s, size, 0.4);
+
+// 항목을 " · " 로 이어 붙이다가 폭을 넘으면 줄바꿈
+function wrapItems(items, size, maxW) {
+  const lines = [];
+  let cur = '';
+  for (const it of items) {
+    const next = cur ? `${cur} · ${it}` : it;
+    if (cur && vtW(next, size) > maxW) { lines.push(cur); cur = it; } else cur = next;
+  }
+  if (cur) lines.push(cur);
+  return lines;
 }
 
 /* ---------- SVG builder ---------- */
 
-const W = 860, PADX = 32, LH = 24, CH = 8.4; // CH: monospace 문자 폭(14px 기준) 추정
-const FONT = `ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'D2Coding', monospace`;
+const W = 860, PAD = 28, GAP = 28;
 
-// 애니메이션 타이밍 (초)
-const TYPE_SPEED = 0.055;  // 명령어 한 글자
-const AFTER_CMD = 0.35;    // 엔터 후 출력까지
-const LINE_GAP = 0.07;     // 출력 줄 사이
-const AFTER_BLOCK = 0.45;  // 섹션 사이
+// VT323 은 글자가 작게 보여서, 섞여 있는 한글은 크기를 줄여야 높이가 맞는다.
+const KR_SCALE = 0.8;
+const fitKr = (s, size) => esc(s).replace(/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]+(?:\s+[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]+)*/g,
+  (m) => `<tspan font-size="${Math.round(size * KR_SCALE)}">${m}</tspan>`);
 
-function buildSvg(posts) {
+// segs = [[text, color], ...] 또는 문자열
+function text(x, y, cls, size, fill, segs, attrs = '') {
+  const fmt = cls.split(' ')[0] === 'v' ? (t) => fitKr(t, size) : esc;
+  const body = typeof segs === 'string'
+    ? fmt(segs)
+    : segs.map(([t, c]) => `<tspan fill="${c}">${fmt(t)}</tspan>`).join('');
+  return `<text x="${x}" y="${y}" class="${cls}" font-size="${size}" fill="${fill}"${attrs ? ' ' + attrs : ''}>${body}</text>`;
+}
+
+// RPG 창: 밝은 테두리 + 바깥 회색 링
+const win = (x, y, w, h) =>
+  `<rect x="${x - 4.5}" y="${y - 4.5}" width="${w + 9}" height="${h + 9}" rx="6" fill="none" stroke="${C.border}" stroke-width="3"/>` +
+  `<rect x="${x + 1.5}" y="${y + 1.5}" width="${w - 3}" height="${h - 3}" rx="4" fill="${C.bar}" stroke="${C.fg}" stroke-width="3"/>`;
+
+// 게이지 바. frac: 0~1, cls: 안쪽 막대에 붙일 애니메이션 class
+const gauge = (x, y, w, h, color, frac, cls) =>
+  `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" fill="${C.bg}" stroke="${C.border}" stroke-width="2"/>` +
+  `<rect x="${x + 2}" y="${y + 2}" width="${((w - 4) * frac).toFixed(1)}" height="${h - 4}" fill="${color}" class="${cls}"/>`;
+
+const CYC = ['cyc', 'cyc d2', 'cyc d3'];
+
+function buildSvg(posts, now = new Date()) {
+  const { level, rest } = career(now);
+  const levelUp = rest === 0;
   const out = [];
-  let y = 0;
-  let T = 0.4; // 현재 시점
-  let clipId = 0;
+  const push = (s) => out.push(s);
 
-  // 시점 at 에 나타나는 요소
-  const show = (el, at = T) =>
-    out.push(`<g opacity="0">${el}<set attributeName="opacity" to="1" begin="${at.toFixed(2)}s" fill="freeze"/></g>`);
+  // ---- 상단 바
+  push(text(PAD, 40, 'p', 11, C.muted, 'SAVE 01 · lima@github'));
+  push(text(W - PAD, 40, 'p', 11, C.yellow, `PLAY TIME ${level}y ${rest}m`, 'text-anchor="end"'));
 
-  // segs = [[text, color, {x, bold}], ...]
-  const textEl = (segs, opts = {}) => {
-    const x0 = opts.x ?? PADX;
-    const size = opts.size ?? 14;
-    const parts = segs.map(([t, color, o = {}]) => {
-      const xAttr = o.x != null ? ` x="${o.x}"` : '';
-      const w = o.bold ? ' font-weight="600"' : '';
-      return `<tspan${xAttr} fill="${color}"${w}>${esc(t)}</tspan>`;
-    }).join('');
-    return `<text x="${x0}" y="${y}" font-size="${size}" xml:space="preserve">${parts}</text>`;
-  };
-  const line = (segs, opts) => { show(textEl(segs, opts)); T += LINE_GAP; };
+  // ---- 캐릭터 창
+  const hy = 62, hh = 240;
+  push(win(PAD, hy, W - PAD * 2, hh));
+  const ay = hy + (hh - 150) / 2;
+  push(`<rect x="51" y="${ay + 1}" width="148" height="148" fill="${C.bg}" stroke="${C.border}" stroke-width="2"/>`);
+  push(`<g class="bob"><g transform="translate(69 ${ay + 15}) scale(8)">${sprite(HERO, HERO_PAL)}</g></g>`);
 
-  // 프롬프트 + 한 글자씩 타이핑되는 명령어
-  const prompt = (cmd) => {
-    show(textEl([['➜ ', C.green], ['~ ', C.blue]]));
-    const x = PADX + 4 * CH, id = `c${clipId++}`;
-    const n = [...cmd].length, dur = n * TYPE_SPEED;
-    const values = Array.from({ length: n + 1 }, (_, i) => (i === n ? W : (i * CH * 1.04).toFixed(1))).join(';');
-    out.push(`<clipPath id="${id}"><rect x="${x}" y="${y - 16}" height="22" width="0">` +
-      `<animate attributeName="width" values="${values}" calcMode="discrete" begin="${T.toFixed(2)}s" dur="${dur.toFixed(2)}s" fill="freeze"/></rect></clipPath>`);
-    out.push(`<text x="${x}" y="${y}" font-size="14" fill="${C.fg}" clip-path="url(#${id})" xml:space="preserve">${esc(cmd)}</text>`);
-    // 타이핑 중 커서
-    out.push(`<rect y="${y - 13}" width="${CH}" height="17" fill="${C.fg}" opacity="0">` +
-      `<set attributeName="opacity" to="1" begin="${T.toFixed(2)}s"/>` +
-      `<animate attributeName="x" values="${Array.from({ length: n + 1 }, (_, i) => (x + i * CH * 1.04).toFixed(1)).join(';')}" calcMode="discrete" begin="${T.toFixed(2)}s" dur="${(dur + TYPE_SPEED).toFixed(2)}s" fill="freeze"/>` +
-      `<set attributeName="opacity" to="0" begin="${(T + dur + AFTER_CMD * 0.6).toFixed(2)}s" fill="freeze"/></rect>`);
-    T += dur + AFTER_CMD;
-  };
-  const comment = (t) => show(textEl([[`# ${t}`, C.muted]], { size: 12 }));
-  const divider = () => {
-    y += 16;
-    T += AFTER_BLOCK;
-    show(`<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="${C.line}"/>`);
-    y += 30;
-  };
+  const cx = 226;
+  TITLES.forEach((t, i) => push(text(cx, hy + 38, `k ${CYC[i]}`, 15, C.orange, t)));
+  push(text(cx, hy + 76, 'p', 30, C.purple, 'LIMA', 'letter-spacing="2"'));
+  const lvX = cx + 4 * 32 + 14;
+  push(text(lvX, hy + 76, 'p', 14, C.yellow, `LV.${level}`));
+  if (levelUp) push(text(lvX + textW(`LV.${level}`, 14, 1) + 14, hy + 76, 'p blink', 10, C.green, 'LEVEL UP!'));
+  push(text(cx, hy + 108, 'v', 24, C.fg, [['직업: ', C.fg], ['Backend Knight', C.cyan], [' · 길드 ', C.fg], ['GIT', C.orange]]));
+  push(text(cx, hy + 136, 'v', 21, C.fg, [['수련장 ', C.yellow], ['Georgia Tech ', C.fg], ['(수련 중)', C.green]]));
 
-  // ---- title bar
-  y = 38 + 34;
-
-  // ---- neofetch
-  prompt('neofetch');
-  y += 14;
-  const logoTop = y + 34; // 오른쪽 정보 블록과 세로 중앙 정렬
-  const infoX = PADX + 290, labelW = 72;
-  const info = [
-    ['Role',   'Backend Engineer', C.fg],
-    ['Uptime', uptime(),           C.fg],
-    ['Focus',  'Event-driven · MSA', C.fg],
-    ['Study',  'Georgia Tech OMSCS · AI', C.fg],
-    ['Blog',   BLOG_URL.replace('https://', ''), C.blue],
+  const bars = [
+    ['HP', C.green, 0.92, '커피 충전 92%'],
+    ['MP', C.blue, 0.78, '집중력 78%'],
+    ['EXP', C.yellow, Math.max(0.04, rest / 12), `${rest} / 12 개월`],
   ];
-  // 로고와 정보가 한 줄씩 나란히 출력
-  LOGO.forEach((l, i) => {
-    show(`<text x="${PADX}" y="${logoTop + i * 19}" font-size="15" font-weight="600" fill="${C.purple}" xml:space="preserve">${esc(l)}</text>`, T + i * LINE_GAP);
+  bars.forEach(([label, color, frac, cap], i) => {
+    const my = hy + 162 + i * 26;
+    push(text(cx, my + 5, 'p', 10, color, label));
+    push(gauge(278, my - 7, 400, 14, color, frac, 'bar'));
+    push(text(690, my + 6, 'v', 20, C.muted, cap));
   });
-  let iy = y - 4;
-  show(`<text x="${infoX}" y="${iy}" font-size="14" font-weight="600"><tspan fill="${C.green}">lima</tspan><tspan fill="${C.muted}">@</tspan><tspan fill="${C.green}">github</tspan></text>`);
-  T += LINE_GAP;
-  iy += 18;
-  show(`<text x="${infoX}" y="${iy}" font-size="14" fill="${C.muted}">────────────────────────</text>`);
-  info.forEach(([k, v, col]) => {
-    iy += LH;
-    T += LINE_GAP;
-    show(`<text x="${infoX}" y="${iy}" font-size="14"><tspan fill="${C.yellow}">${esc(k)}</tspan><tspan x="${infoX + labelW}" fill="${col}">${esc(v)}</tspan></text>`);
-  });
-  y = iy + 22;
-  T += LINE_GAP;
-  const swatch = [C.red, C.yellow, C.green, C.blue, C.purple, C.muted];
-  swatch.forEach((c, i) => show(`<rect x="${infoX + i * 34}" y="${y - 12}" width="34" height="14" fill="${c}"/>`, T + i * 0.04));
-  y += 6;
-  divider();
 
-  // ---- stack
-  comment('기술 스택');
-  y += LH; prompt('cat stack.yml');
-  const valX = PADX + 12 * CH;
+  // ---- SKILLS | STAGES + ACTIVE QUESTS
+  const gy = hy + hh + GAP;
+  const cw = (W - PAD * 2 - GAP) / 2;
+  const lx = PAD, rx = PAD + cw + GAP;
+  const grid = [];
+
+  let ly = gy + 34;
+  grid.push(text(lx + 18, ly, 'p', 12, C.yellow, '▶ SKILLS'));
+  ly += 12;
+  const valX = lx + 18 + 92;
   STACK.forEach(({ key, color, items }) => {
-    y += LH;
-    const segs = [[`${key}:`, color, { bold: true }]];
-    items.forEach((it, i) => {
-      segs.push([it, color, i === 0 ? { x: valX } : {}]);
-      if (i < items.length - 1) segs.push([', ', C.muted]);
+    ly += 24;
+    grid.push(text(lx + 18, ly, 'v', 20, color, key));
+    wrapItems(items, 20, lx + cw - 18 - valX).forEach((l, i) => {
+      if (i) ly += 20;
+      grid.push(text(valX, ly, 'v', 20, C.fg, l));
     });
-    line(segs);
   });
-  divider();
 
-  // ---- career
-  comment('경력');
-  y += LH; prompt('git log --oneline career');
-  CAREER.forEach(({ hash, head, role, at }) => {
-    y += LH;
-    const segs = [[hash, C.yellow]];
-    if (head) segs.push(['(HEAD)', C.blue, { x: PADX + 9 * CH }]);
-    segs.push([role, C.fg, { x: PADX + 17 * CH }]);
-    segs.push(['@ ', C.muted, { x: PADX + 37 * CH }]);
-    segs.push([at, C.fg]);
-    line(segs);
+  let ry = gy + 34;
+  grid.push(text(rx + 18, ry, 'p', 12, C.yellow, '▶ STAGES'));
+  ry += 6;
+  STAGES.forEach(({ at, role, current }, i) => {
+    ry += 28;
+    const n = STAGES.length - i;
+    grid.push(current
+      ? text(rx + 18, ry, 'p blink', 10, C.green, '▶')
+      : text(rx + 16, ry, 'v', 21, C.yellow, '★'));
+    grid.push(text(rx + 40, ry, 'v', 21, C.fg, `STAGE ${n} · ${at}`));
+    grid.push(text(rx + cw - 18, ry, 'v', 21, current ? C.green : C.yellow, current ? '진행 중' : 'CLEAR', 'text-anchor="end"'));
+    ry += 20;
+    grid.push(text(rx + 40, ry, 'v', 20, C.muted, role));
   });
-  divider();
-
-  // ---- projects
-  comment('프로젝트');
-  y += LH; prompt('docker ps');
-  const colS = PADX + 15 * CH, colD = PADX + 28 * CH;
-  y += LH;
-  line([['NAME', C.muted], ['STATUS', C.muted, { x: colS }], ['DESCRIPTION', C.muted, { x: colD }]]);
-  PROJECTS.forEach(({ name, status, desc }) => {
-    y += LH;
-    const sc = status === 'Up' ? C.green : C.yellow;
-    line([[name, C.blue], [`● ${status}`, sc, { x: colS }], [desc, C.fg, { x: colD }]]);
+  ry += 40;
+  grid.push(text(rx + 18, ry, 'p', 12, C.yellow, '▶ ACTIVE QUESTS'));
+  ry += 4;
+  QUESTS.forEach(({ name, status, desc }) => {
+    ry += 26;
+    const up = status === 'Up';
+    grid.push(text(rx + 18, ry, 'v', 20, up ? C.green : C.yellow, up ? '●' : '◐'));
+    grid.push(text(rx + 40, ry, 'v', 20, C.blue, name));
+    grid.push(text(rx + 40 + 110, ry, 'v', 20, C.fg, desc));
   });
-  divider();
 
-  // ---- blog
-  comment('최근 블로그 글 (자동 갱신)');
-  y += LH; prompt(`tail -n ${posts.length} blog.log`);
-  posts.forEach(({ date, title }) => {
-    y += LH;
-    line([[date, C.muted], [truncate(title, 52), C.fg, { x: PADX + 8 * CH }]]);
+  const gh = Math.max(ly, ry) - gy + 22;
+  push(win(lx, gy, cw, gh));
+  push(win(rx, gy, cw, gh));
+  out.push(...grid);
+
+  // ---- QUEST LOG (블로그)
+  const qy = gy + gh + GAP;
+  const qh = 66 + (posts.length - 1) * 28 + 22;
+  push(win(PAD, qy, W - PAD * 2, qh));
+  push(text(PAD + 18, qy + 34, 'p', 12, C.yellow, '▶ QUEST LOG'));
+  push(text(W - PAD - 18, qy + 34, 'v', 18, C.muted, '블로그 새 글 = 새 퀘스트 (매시간 갱신)', 'text-anchor="end"'));
+  posts.forEach(({ date, title }, i) => {
+    const y = qy + 66 + i * 28;
+    push(text(PAD + 18, y, 'v', 20, C.green, '✔'));
+    push(text(PAD + 42, y, 'v', 20, C.muted, date));
+    push(text(PAD + 96, y, 'k', 15, C.fg, truncate(title, 38)));
+    push(text(W - PAD - 18, y, 'v', 20, C.yellow, `+${i < 2 ? 120 : 80} EXP`, 'text-anchor="end"'));
   });
-  divider();
 
-  // ---- 마지막 프롬프트 + 깜빡이는 커서
-  show(textEl([['➜ ', C.green], ['~ ', C.blue]]));
-  out.push(`<rect x="${PADX + 4 * CH}" y="${y - 13}" width="${CH}" height="17" fill="${C.fg}" opacity="0">` +
-    `<animate attributeName="opacity" values="1;1;0;0" keyTimes="0;0.5;0.5;1" dur="1.1s" begin="${T.toFixed(2)}s" repeatCount="indefinite"/></rect>`);
-  y += 26;
+  // ---- 전투 장면 (9초 루프)
+  const by = qy + qh + GAP;
+  const stripH = 190, bh = stripH + 58;
+  push(win(PAD, by, W - PAD * 2, bh));
+  const sx = PAD + 3, sy = by + 3, sw = W - PAD * 2 - 6, sh = stripH - 3;
+  push(`<clipPath id="strip"><rect x="${sx}" y="${sy}" width="${sw}" height="${sh}"/></clipPath>`);
+  push(`<rect x="${sx}" y="${sy}" width="${sw}" height="${sh}" fill="${C.bg}"/>`);
+  const s = [];
+  // 별
+  [[240, 54, C.fg, 0], [470, 38, C.fg, -0.4], [600, 70, C.purple, -0.7], [700, 96, C.fg, -0.2]]
+    .forEach(([x, y, c, d]) => s.push(`<rect x="${x}" y="${y}" width="3" height="3" fill="${c}" class="blink" style="animation-delay:${d}s"/>`));
+  // 흘러가는 바닥
+  s.push(`<g class="ground"><rect x="0" y="157" width="${sw + 40}" height="30" fill="url(#tile)"/></g>`);
+  s.push(`<line x1="0" x2="${sw}" y1="157" y2="157" stroke="${C.border}" stroke-width="2"/>`);
+  // 왼쪽 HUD: 내 레벨 + 루프 EXP
+  s.push(text(18, 26, 'p', 10, C.purple, 'LIMA'));
+  s.push(text(68, 26, 'p', 10, C.yellow, `LV.${level}`));
+  s.push(text(68 + textW(`LV.${level}`, 10, 1) + 10, 26, 'p lvl', 10, C.green, 'LEVEL UP!'));
+  s.push(text(18, 46, 'p', 8, C.yellow, 'EXP'));
+  s.push(gauge(50, 38, 140, 10, C.yellow, 1, 'exp9'));
+  // 오른쪽 HUD: 몬스터 이름 + HP
+  MONSTERS.forEach((m, i) => s.push(text(sw - 18, 26, `p ${CYC[i]}`, 10, m.color, m.name, 'text-anchor="end"')));
+  s.push(text(sw - 18 - 148, 46, 'p', 8, C.red, 'HP', 'text-anchor="end"'));
+  s.push(gauge(sw - 18 - 140, 38, 140, 10, C.red, 1, 'hp'));
+  // 주인공 (클래스는 바깥 g 에만: CSS transform 이 transform 속성을 덮어쓰기 때문)
+  s.push(`<g class="hero"><g transform="translate(110 97) scale(4)">${sprite(HERO, HERO_PAL)}</g></g>`);
+  // 몬스터 3종 (색만 다름)
+  MONSTERS.forEach((m, i) => {
+    const pal = { m: m.color, M: m.dark, w: C.fg, k: C.bg };
+    s.push(`<g class="${CYC[i]}"><g class="mon"><g transform="translate(340 97) scale(6)">${sprite(BUG, pal)}</g></g></g>`);
+  });
+  // 베기 이펙트 + 데미지 + 획득 EXP
+  s.push(`<g class="flash"><rect x="372" y="85" width="6" height="70" fill="${C.yellow}" stroke="${C.bg}" stroke-width="2" transform="rotate(35 375 120)"/>` +
+    `<rect x="373" y="85" width="4" height="70" fill="${C.fg}" transform="rotate(-35 375 120)"/></g>`);
+  s.push(text(336, 72, 'p dmg', 14, C.red, '-9999'));
+  s.push(text(92, 80, 'p expp', 10, C.green, '+120 EXP'));
+  push(`<g clip-path="url(#strip)"><g transform="translate(${sx} ${sy})">${s.join('')}</g></g>`);
+  push(`<line x1="${sx}" x2="${sx + sw}" y1="${by + stripH}" y2="${by + stripH}" stroke="${C.border}" stroke-width="3"/>`);
+  // 대사창
+  MONSTERS.forEach((m, i) => push(text(PAD + 20, by + stripH + 37, `v ${CYC[i]}`, 22, C.fg, m.msg)));
+  push(text(W - PAD - 20, by + stripH + 35, 'p blink', 11, C.green, 'PRESS START ▶', 'text-anchor="end"'));
 
-  const H = Math.ceil(y);
-  const dots = [['#ff5f56', 22], ['#ffbd2e', 42], ['#27c93f', 62]]
-    .map(([c, x]) => `<circle cx="${x}" cy="19" r="6" fill="${c}"/>`).join('');
+  const H = by + bh + PAD;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="lima@github terminal profile">
-<style>text{font-family:${FONT}}</style>
-<defs><clipPath id="r"><rect width="${W}" height="${H}" rx="12"/></clipPath></defs>
+  const css = `
+@font-face{font-family:'PS2P';src:url(data:font/woff2;base64,${fontB64('PressStart2P-latin.woff2')}) format('woff2')}
+@font-face{font-family:'VT';src:url(data:font/woff2;base64,${fontB64('VT323-latin.woff2')}) format('woff2')}
+.p{font-family:'PS2P',${KR}}.v{font-family:'VT',${KR}}.k{font-family:${KR};font-weight:700}
+.bar,.hp,.exp9{transform-box:fill-box;transform-origin:left center}
+@keyframes fill{from{transform:scaleX(0)}}
+@keyframes bob{50%{transform:translateY(-4px)}}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes hero{0%,20%,40%,62%,82%,100%{transform:translate(0,0)}10%,30%,72%,92%{transform:translate(0,-4px)}45%,55%{transform:translate(150px,-6px)}}
+@keyframes mon{0%{transform:translateX(440px);opacity:1}38%,54%{transform:translateX(0);opacity:1}46%{transform:translateX(12px)}50%{transform:translateX(-8px)}58%,66%{opacity:0}62%,70%{opacity:1}74%,100%{opacity:0;transform:translateX(0)}}
+@keyframes flash{0%,44%{opacity:0}45%,56%{opacity:1}57%,100%{opacity:0}}
+@keyframes pop{0%,47%{opacity:0;transform:translateY(0)}52%{opacity:1}85%,100%{opacity:0;transform:translateY(-30px)}}
+@keyframes pop2{0%,55%{opacity:0;transform:translateY(0)}60%{opacity:1}90%,100%{opacity:0;transform:translateY(-24px)}}
+@keyframes hp{0%,48%{transform:scaleX(1)}50%,100%{transform:scaleX(0)}}
+@keyframes exp9{0%{transform:scaleX(.08)}17%{transform:scaleX(.38)}50%{transform:scaleX(.7)}83%,100%{transform:scaleX(1)}}
+@keyframes cyc{0%,33%{opacity:1}33.4%,100%{opacity:0}}
+@keyframes lvl{0%,82%{opacity:0}83%,96%{opacity:1}97%,100%{opacity:0}}
+@keyframes ground{to{transform:translateX(-40px)}}
+.bar{animation:fill 1.4s steps(20) both}.bob{animation:bob 1.2s steps(2) infinite}.blink{animation:blink 1s steps(1) infinite}
+.hero{animation:hero 3s step-end infinite}.mon{animation:mon 3s linear infinite}.flash{animation:flash 3s infinite}
+.dmg{animation:pop 3s infinite}.expp{animation:pop2 3s infinite}.hp{animation:hp 3s step-end infinite}.exp9{animation:exp9 9s step-end infinite}
+.cyc{animation:cyc 9s infinite}.d2{animation-delay:-6s;opacity:0}.d3{animation-delay:-3s;opacity:0}.lvl{animation:lvl 9s infinite}.ground{animation:ground .5s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.lvl{display:none}}`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="LIMA LV.${level} Backend Knight - RPG profile" shape-rendering="crispEdges">
+<style>${css}</style>
+<defs>
+<clipPath id="r"><rect width="${W}" height="${H}" rx="12"/></clipPath>
+<pattern id="tile" width="40" height="30" patternUnits="userSpaceOnUse"><rect width="20" height="30" fill="${C.line}"/><rect x="20" width="20" height="30" fill="${C.bar}"/></pattern>
+</defs>
 <g clip-path="url(#r)">
 <rect width="${W}" height="${H}" fill="${C.bg}"/>
-<rect width="${W}" height="38" fill="${C.bar}"/>
-<line x1="0" x2="${W}" y1="38" y2="38" stroke="${C.border}"/>
-${dots}
-<text x="${W / 2}" y="24" font-size="12" fill="${C.muted}" text-anchor="middle">lima@github: ~</text>
 ${out.join('\n')}
 </g>
 <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="12" fill="none" stroke="${C.border}"/>
@@ -252,7 +379,7 @@ ${out.join('\n')}
 const README = `<div align="center">
 
 <a href="${BLOG_URL}">
-  <img src="./terminal.svg" alt="lima@github terminal profile" width="100%"/>
+  <img src="./game.svg" alt="LIMA - Backend Knight RPG profile" width="100%"/>
 </a>
 
 <br/><br/>
@@ -270,7 +397,7 @@ const README = `<div align="center">
 async function fetchPosts() {
   const parser = new Parser({ headers: { Accept: 'application/rss+xml, application/xml, text/xml; q=0.1' } });
   const feed = await parser.parseURL(RSS_URL);
-  return feed.items.slice(0, POST_COUNT).map((it) => ({ date: fmtDate(it.pubDate || it.isoDate), title: it.title }));
+  return feed.items.slice(0, POST_COUNT).map((it) => ({ date: fmtDate(it.pubDate || it.isoDate), title: unescapeHtml(it.title) }));
 }
 
 (async () => {
@@ -282,7 +409,7 @@ async function fetchPosts() {
     if (!process.env.PREVIEW) process.exit(1); // Actions 에서는 실패 시 기존 파일 유지
     posts = JSON.parse(process.env.PREVIEW);
   }
-  writeFileSync('terminal.svg', buildSvg(posts), 'utf8');
+  writeFileSync('game.svg', buildSvg(posts), 'utf8');
   writeFileSync('README.md', README, 'utf8');
   console.log('업데이트 완료');
 })();
